@@ -1,0 +1,8 @@
+(* MLB for the sml-ngram library: the Basis library plus the n-gram sources.
+ * Consumers reference this file.
+ *
+ * There are no vendored dependencies; the structure `Ngram` is the only thing
+ * this library exports. *)
+$(SML_LIB)/basis/basis.mlb
+ngram.sig
+ngram.sml

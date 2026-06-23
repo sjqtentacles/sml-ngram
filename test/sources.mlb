@@ -1,0 +1,14 @@
+(* Test executable basis: the n-gram library plus the harness, helpers, and
+   per-feature suites. *)
+$(SML_LIB)/basis/basis.mlb
+
+../src/ngram.mlb
+
+harness.sml
+support.sml
+test_train.sml
+test_prob.sml
+test_smoothing.sml
+test_perplexity.sml
+entry.sml
+main.sml
