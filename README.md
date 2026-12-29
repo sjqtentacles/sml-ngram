@@ -19,7 +19,7 @@ and the perplexity it induces, with explicit smoothing of unseen events.
 
 ## Status
 
-- 65 assertions, green on MLton and Poly/ML.
+- 76 assertions, green on MLton and Poly/ML.
 - Basis library only; no vendored dependencies, builds standalone.
 - Pure and deterministic across compilers: no FFI, no wall-clock, no ambient
   randomness, no threads. The same corpus and config always produce the same
@@ -126,8 +126,9 @@ Smoothing is chosen by the `smoothing` field of the `config` passed to `train`:
 
 - **Sentence boundaries.** Training pads each sentence with `(n-1)` start
   markers and one end marker. A bigram on `["the","cat"]` sees
-  `(<s>, the)`, `(the, cat)`, `(cat, </s>)`. The markers are internal sentinels
-  that cannot collide with whitespace-tokenised words. `vocab` reports real
+  `(<s>, the)`, `(the, cat)`, `(cat, </s>)`. The start marker is internal
+  and cannot collide with any token, whatever characters it contains; a token
+  equal to the string `eos` is read as the end marker. `vocab` reports real
   tokens plus `eos` (a genuine prediction target), never the start marker.
 - **Out-of-vocabulary.** Any token never seen in training is folded into a
   single OOV class, so two distinct unseen targets get identical probability.

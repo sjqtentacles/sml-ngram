@@ -70,6 +70,34 @@ struct
          same (also unseen-context) -- they are one OOV class. *)
       val () = checkApprox "two OOV targets share probability"
                  (N.prob bigram ["the", "qqq"], N.prob bigram ["the", "www"])
+
+      val () = Harness.section "tokens with unusual characters do not collide"
+      (* ("a\000b", "c") and ("a", "b\000c") are different bigrams. "a" is seen
+         once as a context, "b\000c" never after it; |V| = 5 words + oov = 6:
+         words a\000b, c, a, b\000c and eos. *)
+      val nul = N.train N.laplace [["a\000b","c"], ["a"], ["b\000c"]]
+      val () = checkApprox "NUL inside tokens: P(b0c|a) = 1/7"
+                 (1.0 / 7.0, N.prob nul ["a", "b\000c"])
+      val () = checkApprox "NUL inside tokens: P(c|a0b) = 2/7"
+                 (2.0 / 7.0, N.prob nul ["a\000b", "c"])
+      (* same bigrams spelled with characters used by the length encoding *)
+      val digits = N.train N.laplace [["a1:b","c"], ["a"], ["b1:c"]]
+      val () = checkApprox "length-prefix lookalikes: P(b1:c|a) = 1/7"
+                 (1.0 / 7.0, N.prob digits ["a", "b1:c"])
+      (* one trained word, one eos and the OOV class: an unseen word after the
+         start of a sentence has probability 1/(1+3), whatever the word is *)
+      val () = checkApprox "a word spelled like an OOV marker is just a word"
+                 (0.25, N.prob (N.train N.laplace [["\000<unk>"]]) ["zzz"])
+      (* a word spelled like a start marker is not one: it was seen once as a
+         context, not twice *)
+      val st = N.train N.laplace [["\000<s>","x"]]
+      val () = checkApprox "a word spelled like a start marker is just a word"
+                 (0.4, N.prob st ["\000<s>", "x"])
+      (* trigram (start,"","</s>") was seen; ("","<s>",eos) was not, and its
+         context neither: 1 / (0 + 5) *)
+      val tri = N.trainN 3 [["","</s>"], ["<s>"]]
+      val () = checkApprox "empty token does not blur into a marker"
+                 (0.2, N.prob tri ["", "<s>", N.eos])
     in
       ()
     end

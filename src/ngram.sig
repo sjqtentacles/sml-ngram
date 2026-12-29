@@ -22,8 +22,9 @@
    Training pads each sentence with (n-1) start markers and one end marker, so a
    bigram model trained on ["the","cat"] sees the n-grams
      (<s>, the), (the, cat), (cat, </s>).
-   The markers are internal sentinel strings that cannot collide with real
-   tokens; `vocab` reports only real tokens plus the end-of-sentence marker
+   The start marker is internal and cannot collide with a real token, whatever
+   characters the token contains. The end marker is the string `eos`; a token
+   equal to `eos` inside a sentence is read as that marker. `vocab` reports only real tokens plus the end-of-sentence marker
    `eos` (which is a genuine prediction target), never the start marker.
 
    Smoothing
@@ -68,7 +69,7 @@ sig
   (* `train cfg corpus` estimates a model from `corpus`, a list of sentences
      where each sentence is a list of tokens (in order). The order `n` may also
      be passed positionally via `trainN` below. Raises `Domain` if the order is
-     < 1 or the smoothing parameter is out of range. *)
+     < 1 or the smoothing parameter is out of range, nan or infinite. *)
   val train : config -> string list list -> model
 
   (* `trainN n corpus` is `train` with the convenient positional `n`, using the

@@ -66,6 +66,17 @@ struct
       val () = Harness.checkRaises "Backoff > 1 raises"
                  (fn () => N.train { order = 2, smoothing = N.Backoff 1.5 } corpus)
 
+      fun domain name smoothing =
+        Harness.check name
+          ((ignore (N.train { order = 2, smoothing = smoothing } corpus); false)
+           handle Domain => true)
+      val nan = 0.0 / 0.0
+      val () = domain "AddK nan raises Domain" (N.AddK nan)
+      val () = domain "AddK inf raises Domain" (N.AddK Real.posInf)
+      val () = domain "Backoff nan raises Domain" (N.Backoff nan)
+      val () = domain "Backoff inf raises Domain" (N.Backoff Real.posInf)
+      val () = domain "Backoff 1 raises Domain" (N.Backoff 1.0)
+
       val () = Harness.section "empty corpus still trains (vocab = {eos})"
       val em = N.trainN 2 []
       val () = Harness.checkStringList "empty-corpus vocab is just eos"
