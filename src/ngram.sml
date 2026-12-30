@@ -3,10 +3,11 @@
 
    Implementation notes
    --------------------
-   * Counts are kept in sorted association lists keyed by a NUL-joined string
-     ("\000" cannot occur in a token produced by whitespace tokenisation and is
-     used purely as an internal key separator). Lookups walk the sorted list;
-     everything is deterministic and Basis-only.
+   * Counts are kept in sorted association lists keyed by a string that encodes
+     the n-gram unambiguously: every token carries a tag, and words also carry
+     their length, so no token content can imitate a boundary marker or a
+     separator. Lookups walk the sorted list; everything is deterministic and
+     Basis-only.
    * Sorting uses a hand-written merge sort (no `ListMergeSort`, which is not in
      the Basis and is unavailable / non-portable). The sort is stable and order
      is byte-identical under MLton and Poly/ML.
@@ -16,10 +17,14 @@
 
 structure Ngram :> NGRAM =
 struct
-  (* Internal sentinels. Real tokens come from whitespace tokenisation and
-     cannot contain NUL, so these never collide with corpus words. *)
-  val startMarker = "\000<s>"
   val eos = "\000</s>"
+
+  (* Tokens as the model sees them. The start marker and the out-of-vocabulary
+     class have no string form, so no caller's token can equal them; the string
+     `eos` always means the end marker. *)
+  datatype token = Start | End | Unk | Word of string
+
+  fun ofString s = if s = eos then End else Word s
 
   datatype smoothing =
       AddK of real
@@ -67,9 +72,14 @@ struct
       dedup sorted
     end
 
-  (* ----- count tables: sorted assoc lists keyed by a NUL-joined string ----- *)
+  (* ----- count tables: sorted assoc lists keyed by an encoded n-gram ----- *)
 
-  fun key toks = String.concatWith "\000" toks
+  fun encode Start = "s"
+    | encode End = "e"
+    | encode Unk = "u"
+    | encode (Word w) = "w" ^ Int.toString (size w) ^ ":" ^ w
+
+  fun key toks = String.concat (List.map encode toks)
 
   (* A count table maps a string key to an int. Stored sorted by key for
      deterministic structure; lookups are linear but corpora here are small. *)
@@ -120,24 +130,20 @@ struct
   fun order (m : model) = #order m
   fun vocab (m : model) = #vocab m
 
-  (* Map a query token to its training identity: real tokens and eos and the
-     start marker keep their identity; anything else becomes the OOV sentinel. *)
-  val oov = "\000<unk>"
-
-  fun isReal (m : model) t =
-    t = eos orelse t = startMarker
-    orelse List.exists (fn x => x = t) (#real m)
-
-  fun normTok (m : model) t = if isReal m t then t else oov
+  (* Map a query token to its training identity: words seen in training and the
+     markers keep their identity; any other word becomes the OOV class. *)
+  fun normTok (m : model) (Word w) =
+        if List.exists (fn x => x = w) (#real m) then Word w else Unk
+    | normTok _ t = t
 
   (* Build per-order n-gram lists from a single padded sentence for a given
      order n: returns, for each k in 1..n, the list of k-gram key-strings and
      the list of (k-1)-context key-strings. We generate them together. *)
 
   fun padSentence n toks =
-    List.tabulate (n - 1, fn _ => startMarker) @ toks @ [eos]
+    List.tabulate (n - 1, fn _ => Start) @ toks @ [End]
 
-  (* All k-length windows (as string lists) of a token list. *)
+  (* All k-length windows of a token list. *)
   fun windows k toks =
     let
       val len = List.length toks
@@ -155,21 +161,23 @@ struct
       val () = if n < 1 then raise Domain else ()
       val () =
         case #smoothing cfg of
-            AddK k => if k <= 0.0 then raise Domain else ()
-          | Backoff d => if d <= 0.0 orelse d >= 1.0 then raise Domain else ()
+            (* phrased so that nan fails too *)
+            AddK k => if k > 0.0 andalso Real.isFinite k then () else raise Domain
+          | Backoff d => if d > 0.0 andalso d < 1.0 then () else raise Domain
 
       (* Real vocabulary: every token appearing in any sentence. *)
       val allReal = List.concat corpus
       val realToks = sortedNub allReal
       val vocabList = sortedNub (eos :: allReal)
       val vocabN = List.length vocabList
+      val sentences = List.map (List.map ofString) corpus
 
       (* For each order k in 1..n, collect k-gram keys and context keys across
          the whole corpus. Each sentence is padded to that order. *)
       fun gramsFor k =
         let
           val wins =
-            List.concat (List.map (fn s => windows k (padSentence k s)) corpus)
+            List.concat (List.map (fn s => windows k (padSentence k s)) sentences)
         in
           tally (List.map key wins)
         end
@@ -179,7 +187,7 @@ struct
            For k = 1 the context is the empty list -> single key "" = total. *)
         let
           val wins =
-            List.concat (List.map (fn s => windows k (padSentence k s)) corpus)
+            List.concat (List.map (fn s => windows k (padSentence k s)) sentences)
           val ctxs = List.map (fn w => key (List.take (w, k - 1))) wins
         in
           tally ctxs
@@ -277,7 +285,7 @@ struct
             (* left-pad with start markers up to length n *)
             val pad = n - List.length kept
             val padded =
-              (List.tabulate (if pad > 0 then pad else 0, fn _ => startMarker))
+              (List.tabulate (if pad > 0 then pad else 0, fn _ => Start))
               @ kept
             val normed = List.map (normTok m) padded
             val context = List.take (normed, n - 1)
@@ -286,7 +294,7 @@ struct
             (context, target)
           end
 
-  fun prob (m : model) raw =
+  fun probOf (m : model) raw =
     let
       val (context, target) = prepare m raw
       val n = #order m
@@ -296,6 +304,8 @@ struct
         | Backoff d => backoffProb m d (n, context, target)
     end
 
+  fun prob m raw = probOf m (List.map ofString raw)
+
   fun logprob m raw = Math.ln (prob m raw)
 
   (* Score a whole sentence: sum logprob over its padded n-grams (every window
@@ -304,10 +314,10 @@ struct
   fun sentenceLogProb (m : model) sentence =
     let
       val n = #order m
-      val padded = padSentence n sentence
+      val padded = padSentence n (List.map ofString sentence)
       val wins = windows n padded
     in
-      List.foldl (fn (w, acc) => acc + logprob m w) 0.0 wins
+      List.foldl (fn (w, acc) => acc + Math.ln (probOf m w)) 0.0 wins
     end
 
   (* Number of predicted tokens in a sentence: its real tokens plus one eos. *)
